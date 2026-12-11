@@ -1,6 +1,6 @@
 import { getAll, put, remove } from './db.js';
 import { computeSummary, monthNetsOf, payStateOf, payDateOf, monthOfIso, monthlyNet, debtorsOf, roomPctOf, shiftMonth } from './totals.js';
-import { expandSeries, extraSeriesIds, toKey } from './schedule.js';
+import { expandSeries, extraSeriesIds, nextWeekday, toKey } from './schedule.js';
 import { displayName, TITLES } from './profile.js';
 import { buildReminder, shouldRemind, readPrefs, writePrefs, showReminder, serverReady, subscribeToServer, unsubscribeFromServer, sessionDays, sendSessionDays } from './reminder.js';
 import { CONFIG } from '../config.js';
@@ -224,6 +224,8 @@ function currentDays(clientId) {
     time: s.time ?? '',
     duration: s.durationMin ?? DEFAULT_DURATION,
     fee: s.fee ?? null,
+    every: s.everyWeeks ?? 1,
+    anchor: s.anchor ?? null,
   }));
 }
 
@@ -355,6 +357,13 @@ function programCard(client) {
             <label>Saat <input type="text" inputmode="numeric" placeholder="09:00" maxlength="5" aria-label="${l} saati" data-field="time" data-w="${w}" value="${esc(day.time)}"></label>
             <label>Süre (dk) <input type="number" min="5" step="5" inputmode="numeric" aria-label="${l} süresi (dk)" data-field="duration" data-w="${w}" value="${esc(day.duration)}"></label>
             <label>Ücret (₺) <input type="number" min="0" step="1" inputmode="numeric" placeholder="ücret" aria-label="${l} ücreti" data-field="fee" data-w="${w}" value="${esc(day.fee ?? '')}"></label>
+            <label>Sıklık
+              <select aria-label="${l} sıklığı" data-field="every" data-w="${w}">
+                <option value="1" ${day.every === 2 ? '' : 'selected'}>Her hafta</option>
+                <option value="2" ${day.every === 2 ? 'selected' : ''}>2 haftada bir</option>
+              </select>
+            </label>
+            ${day.every === 2 ? biweeklyNote(day, w, l) : ''}
           </div>` : ''}
       </div>`;
   }).join('');
@@ -366,6 +375,32 @@ function programCard(client) {
       <p class="hint">Gelen günlere dokunun. Seçilen günün altına saati, süreyi ve ücreti yazın. Her değişiklik otomatik kaydedilir.</p>
       <div class="week">${days}</div>
     </section>`;
+}
+
+// For an every-other-week day: the next date it is held, and a button to move it to the other week.
+function biweeklyNote(day, w, l) {
+  const next = nextBiweekly(day, w);
+  const shown = fromDayKey(next).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+  return `
+    <p class="biweekly">Sıradaki: <strong>${esc(shown)}</strong>
+      <button type="button" data-action="shift-week" data-w="${w}" aria-label="${l} seansını bir hafta kaydır">Bir hafta kaydır</button>
+    </p>`;
+}
+
+function fromDayKey(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+// The first date from today on that an every-other-week day is held.
+function nextBiweekly(day, w) {
+  const key = nextWeekday(w, toKey(new Date()));
+  if (!day.anchor) return key;
+  const weeks = Math.round((fromDayKey(key) - fromDayKey(day.anchor)) / (7 * DAY_MS));
+  if (weeks % 2 === 0) return key;
+  const later = fromDayKey(key);
+  later.setDate(later.getDate() + 7);
+  return toKey(later);
 }
 
 function sessionsScreen() {
@@ -546,6 +581,8 @@ async function saveProgram(clientId, days) {
       durationMin: Math.max(5, Number(d.duration) || DEFAULT_DURATION),
       weekdays: [d.w],
       fee: d.fee === '' || d.fee == null ? null : Math.max(0, Number(d.fee) || 0),
+      everyWeeks: d.every === 2 ? 2 : 1,
+      anchor: d.every === 2 ? (d.anchor || nextWeekday(d.w, startDate)) : null,
       endDate: null,
     });
   }
@@ -754,6 +791,16 @@ async function onClick(e) {
   if (card && action.dataset.action === 'confirm-reschedule') return rescheduleSession(card);
 
   const clientEl = e.target.closest('[data-client]');
+  if (clientEl && action.dataset.action === 'shift-week') {
+    const w = Number(action.dataset.w);
+    // The new anchor is the week after the next held date, so the sessions move to the other week.
+    return changeProgram(clientEl.dataset.client, (days) => days.map((d) => {
+      if (d.w !== w || d.every !== 2) return d;
+      const next = fromDayKey(nextBiweekly(d, w));
+      next.setDate(next.getDate() + 7);
+      return { ...d, anchor: toKey(next) };
+    }));
+  }
   if (clientEl && action.dataset.action === 'toggle-day') {
     const clientId = clientEl.dataset.client;
     const w = Number(action.dataset.w);
@@ -903,6 +950,15 @@ async function onChange(e) {
     if (field === 'pct') {
       const pct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
       return saveClient(clientId, { roomPct: pct });
+    }
+
+    if (field === 'every') {
+      const w = Number(e.target.dataset.w);
+      const every = Number(e.target.value) === 2 ? 2 : 1;
+      // Switching to every other week starts with the next date that weekday comes round.
+      return changeProgram(clientId, (days) => days.map((d) => (d.w === w
+        ? { ...d, every, anchor: every === 2 ? nextWeekday(w, toKey(new Date())) : null }
+        : d)));
     }
 
     if (['time', 'duration', 'fee'].includes(field)) {

@@ -230,6 +230,17 @@ button:active { transform: scale(0.96); }
 .day-fields label { font-size: 0.8rem; }
 .day-fields input { text-align: center; }
 .day-fields input[type="text"] { font-variant-numeric: tabular-nums; }
+.day-fields label:has(select[data-field="every"]),
+.day-fields .biweekly { grid-column: 1 / -1; }
+.biweekly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.biweekly button { padding: 6px 12px; font-size: 0.8rem; }
 
 .program { margin-top: 12px; }
 .hint { font-size: 0.85rem; color: var(--purple-500); margin: 0; line-height: 1.4; }
