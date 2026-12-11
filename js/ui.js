@@ -738,6 +738,10 @@ async function onClick(e) {
   const card = e.target.closest('[data-session]');
   if (card && action.dataset.action === 'status') return setStatus(card.dataset.session, action.dataset.value);
   if (card && action.dataset.action === 'pay-state') return setPayState(card.dataset.session, action.dataset.value);
+  if (card && action.dataset.action === 'pay-toggle') {
+    const session = state.sessions.find((s) => s.id === card.dataset.session);
+    return setPayState(session.id, payStateOf(session) === 'paid' ? 'due' : 'paid');
+  }
 
   if (card && action.dataset.action === 'reschedule') {
     state.rescheduleId = card.dataset.session;
@@ -1177,11 +1181,19 @@ function clientDetail(id) {
   const paid = held.filter((s) => payStateOf(s) === 'paid');
   const owing = held.filter((s) => payStateOf(s) !== 'paid');
   const total = (list) => list.reduce((sum, s) => sum + (Number(s.fee) || 0), 0);
-  const rows = sessions.map((s) => `
-    <article class="card session-row">
+  // A held session's payment line is a button: one tap switches it between paid and unpaid.
+  const rows = sessions.map((s) => {
+    const tag = s.kind === 'evaluation' ? '<em class="eval-tag">Değerlendirme</em> ' : '';
+    const isPaid = payStateOf(s) === 'paid';
+    const line = s.status === 'done'
+      ? `<p>${tag}<button type="button" class="pay-toggle ${isPaid ? 'paid' : 'due'}" data-action="pay-toggle" aria-pressed="${isPaid}">${esc(sessionStateText(s))} <small>· değiştir</small></button></p>`
+      : `<p>${tag}${esc(sessionStateText(s))}</p>`;
+    return `
+    <article class="card session-row" data-session="${esc(s.id)}">
       <div class="row"><strong>${esc(fmtRange(s))}</strong></div>
-      <p>${s.kind === 'evaluation' ? '<em class="eval-tag">Değerlendirme</em> ' : ''}${esc(sessionStateText(s))}</p>
-    </article>`).join('');
+      ${line}
+    </article>`;
+  }).join('');
   return `
     <button type="button" class="back" data-action="close-client">‹ Danışanlarım</button>
     <h2>${esc(client.name)}</h2>

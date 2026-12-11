@@ -422,6 +422,18 @@ button.danger {
 .stats span { font-size: 0.8rem; color: var(--purple-500); }
 .stats strong { color: var(--purple-700); font-size: 0.95rem; }
 .session-row p { margin: 0; color: var(--purple-500); font-size: 0.9rem; }
+.pay-toggle {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.pay-toggle.paid { color: #2e7d4f; }
+.pay-toggle.due { color: #c0392b; }
+.pay-toggle small { opacity: 0.7; }
 
 .chart .chart-note { margin: 0; color: var(--purple-700); }
 .bars {
