@@ -10,6 +10,28 @@ function fromKey(key) {
   return new Date(y, m - 1, d);
 }
 
+// Whole days between two date keys, safe across daylight-saving changes.
+function daysBetween(aKey, bKey) {
+  const utc = (key) => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((utc(bKey) - utc(aKey)) / 86400000);
+}
+
+// The first date on or after fromKey that falls on weekday w (0 = Sunday).
+export function nextWeekday(w, fromKey) {
+  const d = fromKey ? fromKey.split('-').map(Number) : null;
+  const date = d ? new Date(d[0], d[1] - 1, d[2]) : new Date();
+  while (date.getDay() !== w) date.setDate(date.getDate() + 1);
+  return toKey(date);
+}
+
+// A series held every other week has an anchor: one date it is held on. Weeks an odd number of weeks away are skipped.
+// Series without everyWeeks (all older ones) are weekly.
+function heldOn(series, key) {
+  if ((series.everyWeeks ?? 1) !== 2 || !series.anchor) return true;
+  const weeks = Math.round(daysBetween(series.anchor, key) / 7);
+  return weeks % 2 === 0;
+}
+
 export function expandSeries(series, fromDate, toDate) {
   const last = series.endDate && series.endDate < toDate ? series.endDate : toDate;
   const first = series.startDate > fromDate ? series.startDate : fromDate;
@@ -21,6 +43,7 @@ export function expandSeries(series, fromDate, toDate) {
   for (let d = fromKey(first); toKey(d) <= last; d.setDate(d.getDate() + 1)) {
     if (!series.weekdays.includes(d.getDay())) continue;
     const key = toKey(d);
+    if (!heldOn(series, key)) continue;
     const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute);
     const end = new Date(start.getTime() + series.durationMin * 60000);
     out.push({
