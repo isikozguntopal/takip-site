@@ -104,3 +104,12 @@ export function doubledSessionIds(sessions, isPlain, currentSeriesIds) {
   }
   return out;
 }
+
+// Sessions of deleted clients on days after the deletion. Deleting once kept marked sessions still to come;
+// those are removed now, whatever their status or payment. The deletion day itself and earlier days stay.
+export function afterDeletionIds(clients, sessions) {
+  const deletedOn = new Map(clients.filter((c) => c.deleted).map((c) => [c.id, c.deleted]));
+  return sessions
+    .filter((s) => deletedOn.has(s.clientId) && toKey(new Date(s.start)) > deletedOn.get(s.clientId))
+    .map((s) => s.id);
+}

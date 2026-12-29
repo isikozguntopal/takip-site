@@ -1,6 +1,6 @@
 import { getAll, put, remove } from './db.js';
 import { computeSummary, monthNetsOf, payStateOf, payDateOf, monthOfIso, monthlyNet, debtorsOf, roomPctOf, shiftMonth } from './totals.js';
-import { expandSeries, extraSeriesIds, seriesDayKey, doubledSessionIds, nextWeekday, toKey } from './schedule.js';
+import { expandSeries, extraSeriesIds, seriesDayKey, doubledSessionIds, nextWeekday, afterDeletionIds, toKey } from './schedule.js';
 import { displayName, TITLES } from './profile.js';
 import { buildReminder, shouldRemind, readPrefs, writePrefs, showReminder, serverReady, subscribeToServer, unsubscribeFromServer, sessionDays, sendSessionDays } from './reminder.js';
 import { CONFIG } from '../config.js';
@@ -94,6 +94,7 @@ async function reload() {
   await generateSessions();
   await removeExtraSeries();
   await removeDoubledSessions();
+  await removeAfterDeletion();
   render();
   syncSessionDays();
 }
@@ -118,6 +119,15 @@ async function removeExtraSeries() {
   }
   for (const id of extra) await remove('series', id);
   [state.series, state.sessions] = await Promise.all(['series', 'sessions'].map(getAll));
+}
+
+// Repairs clients deleted before every coming session was removed with them.
+async function removeAfterDeletion() {
+  const ids = afterDeletionIds(state.clients, state.sessions);
+  if (!ids.length) return;
+  for (const id of ids) await remove('sessions', id);
+  const gone = new Set(ids);
+  state.sessions = state.sessions.filter((x) => !gone.has(x.id));
 }
 
 // Repairs days that got two weekly sessions when the program was changed on a session day.
@@ -635,11 +645,12 @@ function changeProgram(clientId, update) {
 }
 
 // Deleting keeps the client's record, marked deleted, so past sessions, payments and debts stay in the summary.
-// The weekly program stops today, and planned sessions from today on that are not paid are removed.
+// The weekly program stops today. Every session whose time has not come yet is removed, marked or not; earlier
+// today, only planned unpaid ones go.
 async function deleteClient(id) {
   const client = state.clients.find((c) => c.id === id);
   if (!client) return;
-  const ok = confirm(`${client.name} silinsin mi?\n\nGeçmiş seansları ve aldığınız ödemeler özette kalır. Bugün ve sonrasındaki planlı seansları silinir.`);
+  const ok = confirm(`${client.name} silinsin mi?\n\nGeçmiş seansları ve aldığınız ödemeler özette kalır. Saati henüz gelmemiş bütün seansları silinir.`);
   if (!ok) {
     root.querySelector('.client-item.open')?.classList.remove('open');
     return;
@@ -647,10 +658,12 @@ async function deleteClient(id) {
   await cancelActiveSeries(id);
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
+  const now = new Date();
   for (const s of state.sessions) {
-    if (s.clientId === id && s.status === 'planned' && payStateOf(s) !== 'paid' && new Date(s.start) >= startOfToday) {
-      await remove('sessions', s.id);
-    }
+    if (s.clientId !== id) continue;
+    const start = new Date(s.start);
+    const todayPlain = start >= startOfToday && s.status === 'planned' && payStateOf(s) !== 'paid';
+    if (start > now || todayPlain) await remove('sessions', s.id);
   }
   await put('clients', { ...client, deleted: toKey(new Date()) });
   if (state.programClientId === id) state.programClientId = '';
