@@ -396,6 +396,16 @@ button.wide { width: 100%; background: var(--purple-500); }
   font-weight: 700;
   font-size: 1rem;
 }
+button.session-delete {
+  display: block;
+  margin: 10px 0 0 auto;
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  color: var(--heart);
+  font-size: 0.85rem;
+  text-decoration: underline;
+}
 button.danger {
   margin-top: 18px;
   background: #fff;

@@ -530,6 +530,7 @@ function sessionCard(s) {
         </div>
         ${reschedule}
         ${payControls}
+        ${s.seriesId ? '' : '<button type="button" class="session-delete" data-action="delete-session">Seansı sil</button>'}
       </article>`;
 }
 
@@ -655,6 +656,18 @@ async function deleteClient(id) {
   if (state.programClientId === id) state.programClientId = '';
   if (state.actClientId === id) state.actClientId = '';
   state.clientId = '';
+  return reload();
+}
+
+// A one-off session (an evaluation or an extra session) can be removed for good, for example one entered by mistake.
+// Its fee and payment leave the summary with it. Weekly sessions are not offered this: the program would make them again.
+async function deleteSession(id) {
+  const session = state.sessions.find((s) => s.id === id);
+  if (!session || session.seriesId) return;
+  const what = session.kind === 'evaluation' ? 'değerlendirme seansı' : 'seans';
+  const ok = confirm(`${clientName(session.clientId)}, ${fmtRange(session)}\n\nBu ${what} silinsin mi? Ücreti ve ödemesi özetten de çıkar. Geri alınamaz.`);
+  if (!ok) return;
+  await remove('sessions', id);
   return reload();
 }
 
@@ -810,6 +823,8 @@ async function onClick(e) {
     const session = state.sessions.find((s) => s.id === card.dataset.session);
     return setPayState(session.id, payStateOf(session) === 'paid' ? 'due' : 'paid');
   }
+
+  if (card && action.dataset.action === 'delete-session') return deleteSession(card.dataset.session);
 
   if (card && action.dataset.action === 'reschedule') {
     state.rescheduleId = card.dataset.session;
