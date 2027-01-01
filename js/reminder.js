@@ -122,3 +122,15 @@ export async function showReminder({ title, body }) {
   if (registration) return registration.showNotification(title, options);
   return new Notification(title, options);
 }
+
+// The 21:00 push arrives empty; the service worker shows the text saved here for tomorrow, so the names and times
+// stay on the phone. texts: { 'YYYY-MM-DD': { title, body } } for the coming session days. sw.js reads the same names.
+export const TEXTS_CACHE = 'takip-reminder-texts';
+export const TEXTS_FILE = 'reminder-texts.json';
+
+export async function saveReminderTexts(texts, base) {
+  const cache = await caches.open(TEXTS_CACHE);
+  await cache.put(new URL(TEXTS_FILE, base).href, new Response(JSON.stringify(texts), {
+    headers: { 'Content-Type': 'application/json' },
+  }));
+}

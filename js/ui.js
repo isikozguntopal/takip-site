@@ -2,7 +2,7 @@ import { getAll, put, remove } from './db.js';
 import { computeSummary, monthNetsOf, payStateOf, payDateOf, monthOfIso, monthlyNet, debtorsOf, roomPctOf, shiftMonth } from './totals.js';
 import { expandSeries, extraSeriesIds, seriesDayKey, doubledSessionIds, nextWeekday, afterDeletionIds, toKey } from './schedule.js';
 import { displayName, TITLES } from './profile.js';
-import { buildReminder, shouldRemind, readPrefs, writePrefs, showReminder, serverReady, subscribeToServer, unsubscribeFromServer, sessionDays, sendSessionDays } from './reminder.js';
+import { buildReminder, shouldRemind, readPrefs, writePrefs, showReminder, serverReady, subscribeToServer, unsubscribeFromServer, sessionDays, sendSessionDays, saveReminderTexts } from './reminder.js';
 import { CONFIG } from '../config.js';
 import { AREAS, FLAGS, ACTIVITIES, activitiesFor, adaptationsFor, areaLabel } from './activities.js';
 import { illustration } from './illustrations.js';
@@ -97,6 +97,7 @@ async function reload() {
   await removeAfterDeletion();
   render();
   syncSessionDays();
+  saveTexts();
 }
 
 // Drops a weekday that was written twice, and the sessions it doubled. When only the doubled copy has a status or a
@@ -1428,9 +1429,13 @@ function reminderControls() {
 // The message for the sessions of tomorrow, built from what is on the phone.
 function tomorrowMessage() {
   const now = new Date();
-  const tomorrow = toKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  return messageFor(toKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)));
+}
+
+// The reminder for the evening before dayKey: its planned sessions by time, and what those clients still owe.
+function messageFor(dayKey) {
   const sessions = state.sessions
-    .filter((s) => s.status === 'planned' && toKey(new Date(s.start)) === tomorrow)
+    .filter((s) => s.status === 'planned' && toKey(new Date(s.start)) === dayKey)
     .sort((a, b) => a.start.localeCompare(b.start))
     .map((s) => ({ clientId: s.clientId, name: clientName(s.clientId), time: hm(s.start) }));
   return buildReminder({ sessions, debtors: debtorsOf({ clients: state.clients, sessions: state.sessions }) });
@@ -1447,6 +1452,23 @@ async function checkReminder() {
   if (!shouldRemind({ now, enabled: prefs.enabled, lastDay: prefs.lastDay, todayKey })) return;
   writePrefs({ ...prefs, lastDay: todayKey });
   await showReminder(tomorrowMessage());
+}
+
+// Saves on the phone the reminder text of every coming session day, for the 21:00 push to show.
+// Runs after every change and writes only when a text changed.
+let savedTexts = null;
+async function saveTexts() {
+  if (!('caches' in window) || !readPrefs().enabled) return;
+  const texts = {};
+  for (const day of sessionDays(state.sessions, toKey(new Date()), 60)) texts[day] = messageFor(day);
+  const key = JSON.stringify(texts);
+  if (key === savedTexts) return;
+  try {
+    await saveReminderTexts(texts, location.href);
+    savedTexts = key;
+  } catch {
+    // Storage blocked: the push then shows its fixed text.
+  }
 }
 
 // Keeps the server's list of session dates current, so the 21:00 reminder comes only on the evening before a session day.
@@ -1484,6 +1506,8 @@ async function toggleReminder() {
     return render();
   }
   writePrefs({ ...prefs, enabled: true });
+  savedTexts = null;
+  await saveTexts();
   if (serverReady(CONFIG)) {
     try {
       await subscribeToServer(CONFIG);
